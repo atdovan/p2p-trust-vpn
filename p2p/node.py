@@ -2,6 +2,7 @@
 import asyncio
 import collections
 import ipaddress
+import json
 import secrets
 import socket
 import time
@@ -26,6 +27,7 @@ def is_public(ip):
 class Node:
     def __init__(self, key, allow_private=False, public=False):
         self.key, self.allow_private, self.public = key, allow_private, public
+        self.on_visit = None  # called with (details, ip) when a node says hello
         self.users = collections.Counter()  # open connections per address
         self.id = secrets.token_hex(link.ID_LEN // 2)
         self.tls, self.cert = link.make_server_tls()
@@ -54,7 +56,7 @@ class Node:
             if self.active <= MAX_CONNS and self._welcome(ip):
                 await self._handle(r, w)
         except (link.LinkError, OSError, asyncio.IncompleteReadError, asyncio.TimeoutError,
-                asyncio.CancelledError):
+                asyncio.CancelledError, ValueError):
             pass
         finally:
             self.active -= 1
@@ -74,7 +76,12 @@ class Node:
             await link.accept_peer(r, w, self.cert, self.key, self.id)
             n = (await r.readexactly(1))[0]
             if n == 0:
-                return  # just a ping
+                # Just a ping. Another node may add its details.
+                n = (await r.readexactly(1))[0]
+                hello = json.loads(await r.readexactly(n))
+                if self.on_visit:
+                    self.on_visit(hello, w.get_extra_info("peername")[0])
+                return
             dest = (await r.readexactly(n)).decode("ascii", "replace")
         try:
             ur, uw = await self._connect(dest)

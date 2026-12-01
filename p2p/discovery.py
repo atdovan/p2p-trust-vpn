@@ -39,11 +39,11 @@ def tailscale_ip():
 
 
 def tailscale_peers(status):
-    """(ip, name) of the online machines in `tailscale status --json` output."""
+    """(ip, name) of the reachable online machines in `tailscale status --json` output."""
     out = []
     for p in (status.get("Peer") or {}).values():
         v4 = [ip for ip in p.get("TailscaleIPs") or [] if "." in ip]
-        if p.get("Online") and v4:
+        if p.get("Online") and v4 and not p.get("ShareeNode"):
             out.append((v4[0], str(p.get("HostName") or v4[0])[:40]))
     return out
 
@@ -93,8 +93,11 @@ async def announce(key, node_id, name, port):
 class Finder(asyncio.DatagramProtocol):
     """Keeps self.peers: node id -> {id, name, host, port, until, manual}."""
 
-    def __init__(self, key):
-        self.key, self.peers = key, {}
+    def __init__(self, key, me=None):
+        """me: this laptop's {id, name, port} if it is a node itself."""
+        self.key, self.me, self.peers = key, me, {}
+        self.visitors = {}  # nodes that reached us; maybe we can't reach them
+        self.trouble = {}   # Tailscale machines that didn't answer: name -> why
 
     async def start(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -118,18 +121,51 @@ class Finder(asyncio.DatagramProtocol):
 
     async def _scan_forever(self):
         while True:
-            await self.scan(tailscale_peers(await tailscale_status()))
+            try:
+                await self.scan(tailscale_peers(await tailscale_status()))
+            except Exception as e:  # keep looking whatever happens
+                print("Tailscale scan failed:", e)
             await asyncio.sleep(10)
 
     async def scan(self, machines, port=node.PORT):
         """Broadcasts don't cross Tailscale, so ask each machine directly."""
+        trouble = {}
+
         async def check(ip, name):
             try:
-                nid = await asyncio.wait_for(link.ping(ip, port, self.key), 5)
-            except (OSError, link.LinkError, ValueError, asyncio.TimeoutError):
-                return  # no node there, or a different code
-            self._add(nid, name, ip, port, False, 30)
+                nid = await asyncio.wait_for(link.ping(ip, port, self.key, self.me), 5)
+                self._add(nid, name, ip, port, False, 30)
+            except asyncio.TimeoutError:
+                trouble[name] = (f"no answer on port {port}. Its firewall is blocking the app, "
+                                 "or it isn't running as a node.")
+            except ConnectionRefusedError:
+                trouble[name] = "reachable, but not running as a node."
+            except link.LinkError:
+                trouble[name] = "running as a node, but in a different network (public or code)."
+            except (OSError, ValueError) as e:
+                trouble[name] = str(e) or type(e).__name__
         await asyncio.gather(*(check(*m) for m in machines))
+        self.trouble = trouble
+
+    def visit(self, hello, ip):
+        """Another node reached this one and introduced itself."""
+        try:
+            nid, name, port = str(hello["id"])[:16], str(hello["name"])[:40], int(hello["port"])
+        except (ValueError, KeyError, TypeError):
+            return
+        now = time.time()
+        self.visitors = {k: v for k, v in self.visitors.items() if v["until"] > now}
+        if len(self.visitors) < 100 or nid in self.visitors:
+            self.visitors[nid] = {"id": nid, "name": name, "host": ip, "port": port,
+                                  "until": now + 30}
+
+    def listing(self):
+        """Every active node we know of, for display. Only live() can be used."""
+        live = self.live()
+        ids, now = {p["id"] for p in live}, time.time()
+        return [p | {"usable": True} for p in live] + [
+            p | {"usable": False} for p in self.visitors.values()
+            if p["id"] not in ids and p["until"] > now]
 
     def datagram_received(self, data, addr):
         sig, body = data[:32], data[32:]
@@ -142,6 +178,8 @@ class Finder(asyncio.DatagramProtocol):
             pass
 
     def _add(self, nid, name, host, port, manual, ttl=0):
+        if self.me and nid == self.me["id"]:
+            return  # our own announcement
         old = self.peers.get(nid)
         # One entry per node, even if it is reachable at several addresses.
         if old and not manual and (old["manual"] or

@@ -9,8 +9,10 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
+import shutil
 import ssl
 import subprocess
 import tempfile
@@ -52,13 +54,31 @@ def mac(key, *parts):
 PUBLIC_KEY = mac(b"peer downloader public lobby", b"p2p key v1")
 
 
+def find_openssl():
+    """Git for Windows includes openssl but doesn't put it on the PATH."""
+    found = shutil.which("openssl")
+    if found:
+        return found
+    roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+    git = shutil.which("git")  # ...\\Git\\cmd\\git.exe
+    dirs = [os.path.dirname(os.path.dirname(git))] if git else []
+    for r in filter(None, roots):
+        dirs += [os.path.join(r, "Git"), os.path.join(r, "Programs", "Git")]
+    for d in dirs:
+        for sub in (("usr", "bin"), ("mingw64", "bin")):
+            exe = os.path.join(d, *sub, "openssl.exe")
+            if os.path.exists(exe):
+                return exe
+    return "openssl"
+
+
 def make_server_tls():
     """Returns (ssl context, certificate bytes). Uses the openssl command."""
     with tempfile.TemporaryDirectory() as d:
         key, crt = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
         try:
             subprocess.run(
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                [find_openssl(), "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                  "-days", "365", "-subj", "/CN=node", "-keyout", key, "-out", crt],
                 check=True, capture_output=True)
         except (OSError, subprocess.CalledProcessError) as e:
@@ -107,10 +127,15 @@ async def dial_peer(host, port, key):
         raise
 
 
-async def ping(host, port, key):
+async def ping(host, port, key, me=None):
+    """Check a node. A node passes its own details in me, to be listed there."""
     _, w, node_id = await dial_peer(host, port, key)
-    w.write(b"\0")
-    w.close()
+    try:
+        info = json.dumps(me).encode() if me else b""
+        w.write(b"\0" + (bytes([len(info)]) + info if 0 < len(info) < 256 else b""))
+        await w.drain()
+    finally:
+        w.close()
     return node_id
 
 

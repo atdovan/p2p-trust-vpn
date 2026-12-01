@@ -42,10 +42,12 @@ You need Python 3.11 or newer and Git. There are no Python packages to install.
 |---|---|---|
 | macOS | Python from [python.org](https://www.python.org/downloads/); Git comes with `xcode-select --install` | Already there |
 | Debian 12+, Ubuntu 24.04+ | `sudo apt install python3 git openssl` | Included in that command |
-| Windows (untested) | Python from python.org, and [Git](https://git-scm.com/downloads) | `openssl` must work in your terminal |
+| Windows (untested) | Python from python.org, and [Git](https://git-scm.com/downloads) | Found inside Git for Windows |
 
-Check with `python3 --version` (on Windows, `python --version`), and on a node
-also `openssl version`.
+On Windows, nodes also need the [firewall step](#windows-firewall).
+
+Check with `python3 --version` (on Windows, `python --version`). On a macOS
+or Linux node, also run `openssl version`.
 
     git clone https://github.com/atdovan/p2p-trust-vpn.git
     cd p2p-trust-vpn
@@ -112,6 +114,25 @@ Only nodes need this. Users just connect outward. Choose one:
 | B. Port forwarding | Free | No | A home node whose router you control |
 | C. Rented server | Paid | With the host | A node that is always on |
 | D. Tailscale | Free for personal use | Yes, both people | Routers you can't change |
+
+### Windows firewall
+
+Windows often blocks the node silently: it looks fine on that laptop, but others
+get no answer. On the Windows laptop, open PowerShell **as administrator**.
+
+First see whether Windows saved a block for Python, which would override an allow:
+
+    Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True | Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -like '*python*' } | Format-Table Name, DisplayName
+
+If any are listed and you want to remove a block, disable it by its name:
+`Disable-NetFirewallRule -Name 'NAME'`. That affects other Python programs too.
+
+Then allow the app for Tailscale and the local network only:
+
+    New-NetFirewallRule -DisplayName "Peer Downloader" -Direction Inbound -Protocol TCP -LocalPort 47800 -RemoteAddress 100.64.0.0/10,LocalSubnet -Action Allow
+
+To undo it later: `Remove-NetFirewallRule -DisplayName "Peer Downloader"`. To check
+that the node is running: `Get-NetTCPConnection -LocalPort 47800 -State Listen`.
 
 ### A. Same Wi-Fi
 
@@ -351,6 +372,16 @@ every 10 seconds and checks port 47800 on each online machine it lists for a nod
 with the same code (or the public lobby). Other remote nodes are added by hand.
 There is no central directory.
 
+Nodes look for each other too, so every page shows the same kind of **Active
+nodes** list. When one node reaches another, it introduces itself, so both are
+listed even if only one can connect to the other. A node that can reach you, but
+that you can't reach, is marked and isn't used for downloads. Tailscale machines
+that don't answer are shown with the reason.
+
+A Tailscale share works one way: the person it was shared with can connect to the
+machine, but not the reverse. For both to use each other, each must share their
+machine with the other.
+
 ## What a node does
 
 A node listens on TCP port 47800, or any free port if that is taken. For each
@@ -453,6 +484,8 @@ you. They could still work together or compare timing.
 |---|---|
 | No nodes appear | Check that both sides use the same code or both use the public lobby, update both with `git pull`, allow local network access, or add the address by hand. Guest Wi-Fi often blocks laptops from each other. |
 | "node refused the connection" | The code is different |
+| "no answer on port 47800" | Join as a node on that laptop, and check its firewall ([Windows](#windows-firewall)) |
+| "can reach you, but you can't reach it" | Same, or its owner hasn't shared the machine with you in Tailscale |
 | Connection times out | Firewall, router, wrong address or port, or another VPN |
 | "Only plain https:// links are supported" | The link, or a redirect, isn't HTTPS |
 | "refusing to connect to a private address" | The site's name points to a private network |
@@ -484,7 +517,7 @@ The tests run real nodes and a small HTTPS site on your own machine. Some break
 connections on purpose, so tracebacks can appear in a passing run; look for `OK`
 at the end. They cover an even split, sites without ranges, a dead node, a node
 dying mid-download, an untrusted website certificate, a wrong code, the public
-lobby, the Tailscale scan, refused destinations, and safe file names.
+lobby, the Tailscale scan, nodes seeing each other, refused destinations, and safe file names.
 
 Copies on one Mac have also downloaded a 10 MB file from a real website: the
 split was 50/50 and the hash matched a direct download. One copy also reached

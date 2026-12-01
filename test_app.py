@@ -170,6 +170,38 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await other.scan(machines, self.nodes[0].port)
         self.assertEqual(other.live(), [])
 
+    async def test_nodes_see_each_other(self):
+        a, b = self.nodes
+        fa, fb = (discovery.Finder(self.key, {"id": n.id, "name": f"n{i}", "port": n.port})
+                  for i, n in enumerate((a, b)))
+        a.on_visit, b.on_visit = fa.visit, fb.visit
+        # Only a can reach b, as with a one-way Tailscale share.
+        await fa.scan([("127.0.0.1", "b")], b.port)
+        for _ in range(50):
+            if fb.visitors:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual([(p["id"], p["usable"]) for p in fa.listing()], [(b.id, True)])
+        self.assertEqual([(p["id"], p["usable"]) for p in fb.listing()], [(a.id, False)])
+        self.assertEqual(fb.live(), [])
+        # Once b can reach a too, it is usable and listed once.
+        await fb.scan([("127.0.0.1", "a")], a.port)
+        self.assertEqual([(p["id"], p["usable"]) for p in fb.listing()], [(a.id, True)])
+        # A node never lists itself, and bad introductions are ignored.
+        await fa.scan([("127.0.0.1", "me")], a.port)
+        self.assertNotIn(a.id, [p["id"] for p in fa.live()])
+        fa.visitors.clear()
+        for bad in ([], {}, {"id": 1, "name": "x", "port": "y"}, None):
+            fa.visit(bad, "127.0.0.1")
+        self.assertEqual(fa.visitors, {})
+
+    async def test_scan_says_why(self):
+        f = discovery.Finder(link.PUBLIC_KEY)
+        await f.scan([("127.0.0.1", "pal")], self.nodes[0].port)
+        self.assertIn("different network", f.trouble["pal"])
+        await f.scan([("127.0.0.1", "pal")], 1)
+        self.assertIn("not running as a node", f.trouble["pal"])
+
     def test_helpers(self):
         for ip in ("10.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "100.64.0.1",
                    "64:ff9b::a00:1", "224.0.0.1"):

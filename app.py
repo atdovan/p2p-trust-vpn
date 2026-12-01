@@ -42,8 +42,16 @@ class App:
         await self.stop()
         node = await asyncio.to_thread(Node, key, public=bool(public))
         await node.start()
+        finder = discovery.Finder(key, {"id": node.id, "name": self.name[:40], "port": node.port})
+        try:
+            await finder.start()
+        except OSError:
+            await node.stop()
+            raise
+        node.on_visit = finder.visit
         self.public = bool(public)
         self.mode, self.code, self.key, self.node = "node", code, key, node
+        self.finder = finder
         self.beacon = asyncio.ensure_future(
             discovery.announce(key, node.id, self.name, node.port))
 
@@ -57,7 +65,7 @@ class App:
         self.mode, self.code, self.key, self.finder = "user", code, key, finder
 
     async def add(self, addr="", **_):
-        if not self.finder:
+        if self.mode != "user":
             raise link.LinkError("Not in download mode")
         host, _, port = addr.strip().partition(":")
         if not host or (port and not port.isdigit()):
@@ -65,7 +73,7 @@ class App:
         await self.finder.add_manual(host, int(port or 47800))
 
     async def start_download(self, url="", **_):
-        if not self.finder:
+        if self.mode != "user":
             raise link.LinkError("Not in download mode")
         if self.job and not self.job.done():
             raise link.LinkError("A download is already running")
@@ -93,8 +101,9 @@ class App:
             s["port_ok"] = self.node.port == PORT
             s["log"] = self.node.log[::-1]
         if self.finder:
-            s["peers"] = [{k: p[k] for k in ("id", "name", "host", "port")}
-                          for p in self.finder.live()]
+            s["peers"] = [{k: p[k] for k in ("id", "name", "host", "port", "usable")}
+                          for p in self.finder.listing()]
+            s["trouble"] = self.finder.trouble
             s["download"] = self.download and self.download.snapshot()
         return s
 

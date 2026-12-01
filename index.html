@@ -29,7 +29,7 @@ svg text{fill:var(--text);font:13px system-ui}svg .sub{fill:var(--dim);font-size
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:500}.sample{font-size:11px;color:var(--dim);word-break:break-all}
-.wrap{overflow-x:auto}[hidden]{display:none!important}
+.warn{color:#ff9a8a}.wrap{overflow-x:auto}[hidden]{display:none!important}
 </style></head><body><main>
 <div class="top"><div><h1>Peer Downloader</h1><div class="dim" id="who"></div></div>
 <button class="quiet" id="leave" hidden>Stop and go back</button></div>
@@ -49,6 +49,7 @@ th{color:var(--dim);font-weight:500}.sample{font-size:11px;color:var(--dim);word
  <p class="dim" style="margin:10px 0 0">Address on this Wi-Fi: <code id="addr"></code></p>
  <p class="dim" style="margin:0" id="remoterow">Address over Tailscale: <code id="remote"></code></p>
  <p id="portwarn" style="margin:10px 0 0;color:#ff9a8a" hidden>Port 47800 is taken, probably by another copy of this app, so people on Tailscale won't find this node by themselves. Close the other copy and join again.</p></div>
+ <h2>Active nodes</h2><div id="lobby"></div>
  <h2>What this node can see</h2>
  <p class="dim">It knows who asked and which site. The bytes are encrypted, so it can't see the file or its name.</p>
  <div class="wrap"><table><thead><tr><th>From</th><th>Site</th><th>Sent</th><th>Received</th><th>Latest bytes</th></tr></thead><tbody id="log"></tbody></table></div>
@@ -56,7 +57,7 @@ th{color:var(--dim);font-weight:500}.sample{font-size:11px;color:var(--dim);word
 
 <section id="user" hidden>
  <div class="row"><input id="url" placeholder="https://example.com/file.zip" aria-label="File link"><button id="go">Download</button></div>
- <h2>Nodes</h2><div id="peers" class="dim"></div>
+ <h2>Active nodes</h2><div id="peers"></div>
  <div class="row" style="margin-top:10px;max-width:420px"><input id="manual" placeholder="Not listed? 192.168.1.20:47800" aria-label="Node address"><button class="quiet" id="add">Add</button></div>
  <div id="dl" hidden>
   <h2 id="status"></h2>
@@ -112,14 +113,22 @@ function drawCells(d){
  while(box.children.length<d.cells.length)box.append(el('div',null,'cell'));
  d.cells.forEach(([i,n],c)=>{const len=Math.min(d.chunk,d.size-c*d.chunk)||1,p=Math.min(100,100*n/len);
   box.children[c].style.background=i<0?'':`linear-gradient(90deg,${colors[i%6]} ${p}%,#25303c ${p}%)`})}
+function showNodes(box,s){
+ const rows=[];
+ if(s.mode==='node')rows.push(el('div',`${s.name} (this laptop)`));
+ for(const p of s.peers)rows.push(el('div',`${p.name}  ${p.host}:${p.port}`+(p.usable?'':'  (active and can reach you, but you can\'t reach it)')));
+ const usable=s.peers.filter(p=>p.usable).length;
+ if(!s.peers.length)rows.push(el('div','Looking for nodes on this Wi-Fi and Tailscale','dim'));
+ if(s.mode==='user'&&usable===1)rows.push(el('div','Only one usable node, so files will not be split yet.','dim'));
+ for(const n in s.trouble)rows.push(el('div',`${n}: ${s.trouble[n]}`,'warn'));
+ box.replaceChildren(...rows)}
 function render(s){
  $('who').textContent=s.name+(s.mode==='user'?(s.public?', downloading through the public lobby':', downloading with a code'):s.mode==='node'?(s.public?', acting as a public node':', acting as a node'):'');
  $('home').hidden=!!s.mode;$('node').hidden=s.mode!=='node';$('user').hidden=s.mode!=='user';$('leave').hidden=!s.mode;
- if(s.mode==='node'){$('mycode').textContent=s.public?'Public lobby':s.code;$('codehelp').textContent=s.public?'No code needed. Others just click Download files.':'Enter this code on the other laptops';$('portwarn').hidden=s.port_ok;$('addr').textContent=s.addr;$('remoterow').hidden=!s.remote;$('remote').textContent=s.remote||'';
+ if(s.mode==='node'){showNodes($('lobby'),s);$('mycode').textContent=s.public?'Public lobby':s.code;$('codehelp').textContent=s.public?'No code needed. Others just click Download files.':'Enter this code on the other laptops';$('portwarn').hidden=s.port_ok;$('addr').textContent=s.addr;$('remoterow').hidden=!s.remote;$('remote').textContent=s.remote||'';
   $('log').replaceChildren(...s.log.map(e=>{const r=el('tr');r.append(el('td',e.from),el('td',e.dest+(e.open?'':' (closed)')),el('td',fmt(e.up)),el('td',fmt(e.down)),el('td',e.sample,'mono sample'));return r}))}
  if(s.mode==='user'){
-  $('peers').replaceChildren(...(s.peers.length?s.peers.map(p=>el('div',`${p.name}  ${p.host}:${p.port}`)):[el('div','Looking for nodes on this Wi-Fi and Tailscale')]));
-  if(s.peers.length===1)$('peers').append(el('div','Only one node, so files will not be split yet.'));
+  showNodes($('peers'),s);
   const d=s.download;$('dl').hidden=!d;
   if(d){$('status').textContent=d.message;drawMap(d);drawCells(d);
    $('result').textContent=d.path?`Saved to ${d.path}  SHA-256 ${d.sha256}`:Object.values(d.errors).join('; ')}}}
