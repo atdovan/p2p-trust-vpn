@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from p2p import discovery, link
 from p2p.download import Download
-from p2p.node import Node
+from p2p.node import PORT, Node
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -29,24 +29,31 @@ class App:
         self._reset()
 
     def _reset(self):
+        self.public = False
         self.mode = self.code = self.key = self.node = self.finder = None
         self.download = self.job = self.beacon = None
 
-    async def join(self, code="", **_):
-        code = code.strip() or link.new_code()
-        key = link.parse_code(code)
+    async def join(self, code="", public=False, **_):
+        if public:
+            code, key = None, link.PUBLIC_KEY
+        else:
+            code = code.strip() or link.new_code()
+            key = link.parse_code(code)
         await self.stop()
-        node = await asyncio.to_thread(Node, key)
+        node = await asyncio.to_thread(Node, key, public=bool(public))
         await node.start()
+        self.public = bool(public)
         self.mode, self.code, self.key, self.node = "node", code, key, node
         self.beacon = asyncio.ensure_future(
             discovery.announce(key, node.id, self.name, node.port))
 
     async def use(self, code="", **_):
-        key = link.parse_code(code)
+        code = code.strip()
+        key = link.parse_code(code) if code else link.PUBLIC_KEY
         await self.stop()
         finder = discovery.Finder(key)
         await finder.start()
+        self.public = not code
         self.mode, self.code, self.key, self.finder = "user", code, key, finder
 
     async def add(self, addr="", **_):
@@ -78,11 +85,12 @@ class App:
         self._reset()
 
     async def state(self, **_):
-        s = {"mode": self.mode, "code": self.code, "name": self.name}
+        s = {"mode": self.mode, "code": self.code, "name": self.name, "public": self.public}
         if self.node:
             s["addr"] = f"{discovery.lan_ip()}:{self.node.port}"
             ts = discovery.tailscale_ip()
             s["remote"] = ts and f"{ts}:{self.node.port}"
+            s["port_ok"] = self.node.port == PORT
             s["log"] = self.node.log[::-1]
         if self.finder:
             s["peers"] = [{k: p[k] for k in ("id", "name", "host", "port")}

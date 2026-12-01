@@ -1,5 +1,6 @@
 """Node mode: relay HTTPS connections, and record what this node could see."""
 import asyncio
+import collections
 import ipaddress
 import secrets
 import socket
@@ -9,6 +10,7 @@ from . import link
 
 PORT = 47800
 MAX_CONNS = 64
+PUBLIC_PER_USER = 8
 IDLE = 60
 TRANSLATED = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "2002::/16")]
 
@@ -22,8 +24,9 @@ def is_public(ip):
 
 
 class Node:
-    def __init__(self, key, allow_private=False):
-        self.key, self.allow_private = key, allow_private
+    def __init__(self, key, allow_private=False, public=False):
+        self.key, self.allow_private, self.public = key, allow_private, public
+        self.users = collections.Counter()  # open connections per address
         self.id = secrets.token_hex(link.ID_LEN // 2)
         self.tls, self.cert = link.make_server_tls()
         self.log, self.active, self.port = [], 0, None
@@ -44,17 +47,27 @@ class Node:
     async def _serve(self, r, w):
         task = asyncio.current_task()
         self.tasks.add(task)
+        ip = w.get_extra_info("peername")[0]
         self.active += 1
+        self.users[ip] += 1
         try:
-            if self.active <= MAX_CONNS:
+            if self.active <= MAX_CONNS and self._welcome(ip):
                 await self._handle(r, w)
         except (link.LinkError, OSError, asyncio.IncompleteReadError, asyncio.TimeoutError,
                 asyncio.CancelledError):
             pass
         finally:
             self.active -= 1
+            self.users[ip] -= 1
+            if not self.users[ip]:
+                del self.users[ip]
             self.tasks.discard(task)
             w.close()
+
+    def _welcome(self, ip):
+        # A public node serves its Wi-Fi and Tailscale, never the open
+        # internet, so a forwarded port can't make it everyone's proxy.
+        return not self.public or (not is_public(ip) and self.users[ip] <= PUBLIC_PER_USER)
 
     async def _handle(self, r, w):
         async with asyncio.timeout(link.TIMEOUT):

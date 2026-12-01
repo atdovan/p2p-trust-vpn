@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from p2p import link
+from p2p import discovery, link
 from p2p.download import Download, safe_name
 from p2p.node import Node, is_public
 
@@ -137,6 +137,38 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for dest in ("127.0.0.1:443", "localhost:443", "192.168.1.1:443", "1.1.1.1:22"):
             with self.assertRaises(link.LinkError):
                 await link.dial_through("127.0.0.1", n.port, self.key, dest)
+
+    async def test_public_lobby(self):
+        n = Node(link.PUBLIC_KEY, allow_private=True, public=True)
+        await n.start(0)
+        self.nodes.append(n)
+        self.assertEqual(await link.ping("127.0.0.1", n.port, link.PUBLIC_KEY), n.id)
+        # The lobby key doesn't open private nodes, nor a private code a public one.
+        with self.assertRaises(link.LinkError):
+            await link.ping("127.0.0.1", self.nodes[0].port, link.PUBLIC_KEY)
+        with self.assertRaises(link.LinkError):
+            await link.ping("127.0.0.1", n.port, self.key)
+        self.assertFalse(n._welcome("8.8.8.8"))
+        self.assertTrue(n._welcome("100.85.1.2"))
+        n.users["10.0.0.9"] = 9
+        self.assertFalse(n._welcome("10.0.0.9"))
+        self.peers = [{"id": n.id, "name": "pub", "host": "127.0.0.1", "port": n.port}]
+        self.key = link.PUBLIC_KEY
+        self.check(await self.download(Website()))
+
+    async def test_tailscale_scan(self):
+        machines = discovery.tailscale_peers({"Peer": {
+            "a": {"Online": True, "HostName": "pal", "TailscaleIPs": ["fd7a::1", "127.0.0.1"]},
+            "b": {"Online": False, "HostName": "off", "TailscaleIPs": ["100.64.0.9"]},
+            "c": {"Online": True, "HostName": "none", "TailscaleIPs": None}}})
+        self.assertEqual(machines, [("127.0.0.1", "pal")])
+        self.assertEqual(discovery.tailscale_peers({"Peer": None}), [])
+        f = discovery.Finder(self.key)
+        await f.scan(machines, self.nodes[0].port)
+        self.assertEqual([(p["id"], p["name"]) for p in f.live()], [(self.nodes[0].id, "pal")])
+        other = discovery.Finder(link.PUBLIC_KEY)
+        await other.scan(machines, self.nodes[0].port)
+        self.assertEqual(other.live(), [])
 
     def test_helpers(self):
         for ip in ("10.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "100.64.0.1",

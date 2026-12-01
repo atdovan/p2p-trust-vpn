@@ -26,9 +26,13 @@ system-wide VPN, and you should not rely on it for real anonymity.
 | Download files | User | No. You need no router changes. |
 | Relay for others | Node | Yes. See [Make a node reachable](#make-a-node-reachable). |
 
-Users and nodes must have the same **network code**. Whoever starts the first
-node creates it. There is no public list of nodes: you get the code and node
-addresses from people you know. A laptop has one role at a time.
+There are two ways to find each other:
+
+- **Public lobby:** no code. Nodes that chose **Join as public** are listed for
+  anyone on their Wi-Fi, or anyone who can reach their machine over Tailscale.
+- **Network code:** private. Only people with the same code can use the nodes.
+
+There is no internet-wide list. A laptop has one role at a time.
 
 ### 2. Install
 
@@ -53,21 +57,27 @@ terminal open while you use it, and press Ctrl+C to quit. To update later, run
 
 ### 3a. Be a node
 
-1. Starting a new network? Leave the code blank. Joining one? Enter its code.
-2. Click **Join as a node**. Allow incoming connections if your system asks.
-3. If others are on a different network, [make the node
-   reachable](#make-a-node-reachable).
-4. Privately send each user the **code** and your node's **address** (IP and port).
-5. Leave the app running, and the laptop awake, while others use it.
+**Public:** click **Join as public**. That's all. On Wi-Fi you are listed by
+yourself. Over Tailscale, you are listed for people you shared the machine with,
+as long as the node uses port 47800 (the page warns you if not).
+
+**With a code:** enter an existing code, or leave it blank to make one, and click
+**Join with a code**. Privately send users the code, and your address if they
+aren't on your Wi-Fi or Tailscale.
+
+Allow incoming connections if your system asks. Leave the app running, and the
+laptop awake, while others use it. See [Make a node
+reachable](#make-a-node-reachable) for people on other networks.
 
 Websites will see *your* IP for other people's downloads. Read [Before you run a
 node](#before-you-run-a-node) first.
 
 ### 3b. Download through nodes
 
-1. Enter the network code and click **Download files**.
-2. Nodes on your Wi-Fi are listed by themselves. For others, type the address you
-   were given into **Not listed?** and click **Add**.
+1. Click **Download files**. Leave the code blank for the public lobby, or enter
+   a code to use only that network's nodes.
+2. Nodes on your Wi-Fi and Tailscale are listed by themselves, usually within 15
+   seconds. For others, type the address into **Not listed?** and click **Add**.
 3. Wait until you have at least two nodes if you want the file to be split.
 4. Paste an `https://` link, such as `https://proof.ovh.net/files/10Mb.dat`, and
    click **Download**. Files go to `~/Downloads`.
@@ -90,6 +100,9 @@ means the node shares your internet connection. Repeat for each node.
 | `--no-browser` | Print the page's link instead of opening it |
 
 ## Make a node reachable
+
+Public nodes accept only Wi-Fi and Tailscale users, so methods B and C need a
+code.
 
 Only nodes need this. Users just connect outward. Choose one:
 
@@ -164,18 +177,19 @@ machine with the user, and both must run this app.
 
 1. Check that Tailscale is on, and turn off exit nodes and other VPNs: websites
    would see their IP instead of this connection's.
-2. Run `python3 app.py` and click **Join as a node**. Leaving the code blank makes
-   a new code, so enter the old one to keep the same network.
-3. Privately send the user the code and the **Address over Tailscale** shown on
-   the page. If that line is missing, Tailscale is off.
+2. Run `python3 app.py` and click **Join as public**. Or use **Join with a code**
+   and privately send the user the code.
+3. Check for **Address over Tailscale** on the page. If it's missing, Tailscale is
+   off.
 4. Keep the laptop awake and the app running.
 
 **User, each time:**
 
 1. Check that Tailscale is on and other VPNs are off.
-2. Run `python3 app.py`, enter the code and click **Download files**.
-3. Paste the address into **Not listed?** and click **Add**. Nodes don't appear
-   by themselves over Tailscale.
+2. Run `python3 app.py` and click **Download files**, with the code blank for the
+   public lobby.
+3. Wait for the node to appear. If it doesn't, paste its address into **Not
+   listed?** and click **Add**.
 4. [Check that your IP is hidden](#4-check-that-your-ip-is-hidden), then download.
 
 If **Add** fails, run `tailscale ping 100.x.x.x` with the node's address. No
@@ -186,27 +200,31 @@ firewall.
 On a Mac without the `tailscale` command, use
 `/Applications/Tailscale.app/Contents/MacOS/Tailscale ping 100.x.x.x`.
 
-For several nodes, every node uses the same code, and each owner shares their
+For several nodes, all join as public or all use the same code, and each owner shares their
 machine with the user. Nodes don't need access to each other. One node hides your
 IP; two or more also split the file.
 
-### Can anyone join, like a public network?
+### How public is the public lobby?
 
-Not yet. Anyone can install this and start or join a network, but someone has to
-give them a code and an address. There is no public directory, and no automatic
-way through routers.
+It is open to anyone who can already reach the node's laptop: people on the same
+Wi-Fi, and people given access over Tailscale. It is not internet-wide, because
+that needs a hosted directory and a way through routers.
 
-**Don't post a code publicly as a workaround.** Everyone with it could send
-traffic through your node under your IP, and it can't be revoked for one person.
-A truly public network would first need a signed node directory, a way through
-NAT, per-person access and rate limits, and protection against one person running
-many nodes.
+The lobby's key is in the source code, so it keeps nobody out. To limit misuse,
+public nodes refuse users from internet addresses (so a forwarded port doesn't
+turn one into an open proxy) and allow 8 connections per address. Don't join as
+public on Wi-Fi with people you don't trust, such as in a cafe.
+
+The lobby doesn't prove who a node is. A fake node can see which sites you use and
+can refuse to work, but can't read or change HTTPS downloads.
 
 ### Before you run a node
 
 - Websites, and your ISP, will see downloads coming from your connection. You may
   get complaints, or be blocked, because of what someone else fetched.
-- Share the code only with people you trust. If it leaks, everyone must move to a
+- Public: anyone on your Wi-Fi or with Tailscale access can use you, and you
+  can't block one person.
+- With a code: share it only with people you trust. If it leaks, everyone must move to a
   new one.
 - Check your ISP's or host's terms, and the rules of a work or school network.
 - Stop the app when you are done.
@@ -307,6 +325,9 @@ A code is 80 random bits written as 16 letters and digits. It is turned into a
 key and never sent itself. Being random and long is what stops people guessing
 it offline, so codes are generated rather than chosen.
 
+The public lobby uses a fixed key from the source instead, so there the outer
+layer authenticates nobody, and someone in the middle could see the site's name.
+
 Everyone shares one code. There are no accounts, and you can't remove one person:
 you need to start a new network with a new code.
 
@@ -316,7 +337,8 @@ Every 2 seconds, a node announces its random ID, computer name and port on UDP
 port 47801. It tries multicast, global broadcast and the local subnet's
 broadcast, because some networks or VPNs block one or more of these.
 
-Announcements carry an HMAC, so a laptop without the code can't invent one. They
+Announcements carry an HMAC, so a laptop without the code can't invent one
+(for the public lobby, anyone can). They
 aren't encrypted: others on the network can see that a node exists, and its name.
 A copied announcement could list a wrong address, but whatever is there would
 still fail the link's proof.
@@ -324,8 +346,10 @@ still fail the link's proof.
 A node that goes quiet for 8 seconds drops off the list. Nodes are listed once by
 ID even if reachable in several ways. Nodes added by hand stay until you leave.
 
-Announcements don't cross the internet, so remote nodes are added by hand. There
-is no central directory.
+Announcements don't cross Tailscale. So a user's app also runs `tailscale status`
+every 10 seconds and checks port 47800 on each online machine it lists for a node
+with the same code (or the public lobby). Other remote nodes are added by hand.
+There is no central directory.
 
 ## What a node does
 
@@ -423,14 +447,11 @@ you. They could still work together or compare timing.
   than the file data.
 - Anyone with the code can run many nodes and see more of your activity.
 
-**If you run a node:** websites see your IP for other people's downloads. Give
-the code only to people you trust, and stop the app when you are done.
-
 ## Troubleshooting
 
 | Problem | Try |
 |---|---|
-| No nodes appear | Check that the codes match, allow local network access, or add the address by hand. Guest Wi-Fi often blocks laptops from each other. |
+| No nodes appear | Check that both sides use the same code or both use the public lobby, update both with `git pull`, allow local network access, or add the address by hand. Guest Wi-Fi often blocks laptops from each other. |
 | "node refused the connection" | The code is different |
 | Connection times out | Firewall, router, wrong address or port, or another VPN |
 | "Only plain https:// links are supported" | The link, or a redirect, isn't HTTPS |
@@ -462,8 +483,8 @@ and hands actions to that loop.
 The tests run real nodes and a small HTTPS site on your own machine. Some break
 connections on purpose, so tracebacks can appear in a passing run; look for `OK`
 at the end. They cover an even split, sites without ranges, a dead node, a node
-dying mid-download, an untrusted website certificate, a wrong code, refused
-destinations, and safe file names.
+dying mid-download, an untrusted website certificate, a wrong code, the public
+lobby, the Tailscale scan, refused destinations, and safe file names.
 
 Copies on one Mac have also downloaded a 10 MB file from a real website: the
 split was 50/50 and the hash matched a direct download. One copy also reached

@@ -9,7 +9,8 @@ main{max-width:920px;margin:0 auto;padding:40px 20px}
 h1{font-size:28px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 10px}
 p{margin:0 0 14px}.dim{color:var(--dim)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}
-@media(max-width:640px){.two{grid-template-columns:1fr}}
+.three{grid-template-columns:repeat(3,1fr)}.three .panel{display:flex;flex-direction:column;align-items:flex-start}.three p{flex:1}
+@media(max-width:720px){.two{grid-template-columns:1fr}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
 .panel h2{margin-top:0}
 input{width:100%;padding:10px 12px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit}
@@ -34,18 +35,20 @@ th{color:var(--dim);font-weight:500}.sample{font-size:11px;color:var(--dim);word
 <button class="quiet" id="leave" hidden>Stop and go back</button></div>
 
 <section id="home">
- <label class="dim" for="code">Network code (leave blank on the first node to create one)</label>
- <input id="code" class="mono" placeholder="ABCD-EFGH-IJKL-MNOP" autocomplete="off" spellcheck="false">
- <div class="two">
-  <div class="panel"><h2>Join peer downloader</h2><p class="dim">Become a node. Others on your network code fetch pieces of files through this laptop, and websites will see this laptop's IP.</p><button id="join">Join as a node</button></div>
-  <div class="panel"><h2>Use peer downloader</h2><p class="dim">Download a file through the nodes. Each one carries some of the pieces.</p><button id="use">Download files</button></div>
+ <div class="two three">
+  <div class="panel"><h2>Use peer downloader</h2><p class="dim">Download a file through the nodes. Leave the code blank to use the public lobby.</p><button id="use">Download files</button></div>
+  <div class="panel"><h2>Join as public</h2><p class="dim">Offer this laptop to anyone on your Wi-Fi, or anyone who can reach it over Tailscale. No code. Websites will see this laptop's IP for what they download.</p><button id="joinpub">Join as public</button></div>
+  <div class="panel"><h2>Join with a code</h2><p class="dim">Be a node only for people who have your code. Leave the code blank to create one.</p><button id="join">Join with a code</button></div>
  </div>
+ <p style="margin:24px 0 6px"><label class="dim" for="code">Network code (optional)</label></p>
+ <input id="code" class="mono" placeholder="ABCD-EFGH-IJKL-MNOP" autocomplete="off" spellcheck="false">
 </section>
 
 <section id="node" hidden>
- <div class="panel"><p class="dim">Enter this code on the other laptops</p><div class="code mono" id="mycode"></div>
+ <div class="panel"><p class="dim" id="codehelp"></p><div class="code mono" id="mycode"></div>
  <p class="dim" style="margin:10px 0 0">Address on this Wi-Fi: <code id="addr"></code></p>
- <p class="dim" style="margin:0" id="remoterow">Address over Tailscale: <code id="remote"></code></p></div>
+ <p class="dim" style="margin:0" id="remoterow">Address over Tailscale: <code id="remote"></code></p>
+ <p id="portwarn" style="margin:10px 0 0;color:#ff9a8a" hidden>Port 47800 is taken, probably by another copy of this app, so people on Tailscale won't find this node by themselves. Close the other copy and join again.</p></div>
  <h2>What this node can see</h2>
  <p class="dim">It knows who asked and which site. The bytes are encrypted, so it can't see the file or its name.</p>
  <div class="wrap"><table><thead><tr><th>From</th><th>Site</th><th>Sent</th><th>Received</th><th>Latest bytes</th></tr></thead><tbody id="log"></tbody></table></div>
@@ -74,6 +77,7 @@ async function api(name,args={}){
  const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j}
 async function act(name,args){$('err').textContent='';try{await api(name,args);await tick()}catch(e){$('err').textContent=e.message}}
 $('join').onclick=()=>act('join',{code:$('code').value});
+$('joinpub').onclick=()=>act('join',{public:true});
 $('use').onclick=()=>act('use',{code:$('code').value});
 $('leave').onclick=()=>act('stop');
 $('add').onclick=()=>act('add',{addr:$('manual').value});
@@ -109,12 +113,12 @@ function drawCells(d){
  d.cells.forEach(([i,n],c)=>{const len=Math.min(d.chunk,d.size-c*d.chunk)||1,p=Math.min(100,100*n/len);
   box.children[c].style.background=i<0?'':`linear-gradient(90deg,${colors[i%6]} ${p}%,#25303c ${p}%)`})}
 function render(s){
- $('who').textContent=s.name+(s.mode==='user'?', downloading':s.mode==='node'?', acting as a node':'');
+ $('who').textContent=s.name+(s.mode==='user'?(s.public?', downloading through the public lobby':', downloading with a code'):s.mode==='node'?(s.public?', acting as a public node':', acting as a node'):'');
  $('home').hidden=!!s.mode;$('node').hidden=s.mode!=='node';$('user').hidden=s.mode!=='user';$('leave').hidden=!s.mode;
- if(s.mode==='node'){$('mycode').textContent=s.code;$('addr').textContent=s.addr;$('remoterow').hidden=!s.remote;$('remote').textContent=s.remote||'';
+ if(s.mode==='node'){$('mycode').textContent=s.public?'Public lobby':s.code;$('codehelp').textContent=s.public?'No code needed. Others just click Download files.':'Enter this code on the other laptops';$('portwarn').hidden=s.port_ok;$('addr').textContent=s.addr;$('remoterow').hidden=!s.remote;$('remote').textContent=s.remote||'';
   $('log').replaceChildren(...s.log.map(e=>{const r=el('tr');r.append(el('td',e.from),el('td',e.dest+(e.open?'':' (closed)')),el('td',fmt(e.up)),el('td',fmt(e.down)),el('td',e.sample,'mono sample'));return r}))}
  if(s.mode==='user'){
-  $('peers').replaceChildren(...(s.peers.length?s.peers.map(p=>el('div',`${p.name}  ${p.host}:${p.port}`)):[el('div','Looking for nodes on this Wi-Fi')]));
+  $('peers').replaceChildren(...(s.peers.length?s.peers.map(p=>el('div',`${p.name}  ${p.host}:${p.port}`)):[el('div','Looking for nodes on this Wi-Fi and Tailscale')]));
   if(s.peers.length===1)$('peers').append(el('div','Only one node, so files will not be split yet.'));
   const d=s.download;$('dl').hidden=!d;
   if(d){$('status').textContent=d.message;drawMap(d);drawCells(d);

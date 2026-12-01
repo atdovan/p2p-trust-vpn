@@ -47,6 +47,11 @@ def mac(key, *parts):
     return h.digest()
 
 
+# The public lobby's key is in the source, so it keeps nobody out and doesn't
+# authenticate nodes. HTTPS to the website still protects the file.
+PUBLIC_KEY = mac(b"peer downloader public lobby", b"p2p key v1")
+
+
 def make_server_tls():
     """Returns (ssl context, certificate bytes). Uses the openssl command."""
     with tempfile.TemporaryDirectory() as d:
