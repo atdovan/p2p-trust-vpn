@@ -268,9 +268,8 @@ reachable. Tailscale is the simplest way:
 2. Node owner: run the app, join as a node, and privately send you the code and
    their `100.x.x.x` Tailscale address.
 3. You: install Tailscale, accept the share, and run the app with that code.
-4. Under **Not listed?**, add `100.x.x.x:47800`, using the port shown on the
-   node's page. That page's own address is probably a home address that won't
-   work from outside.
+4. Under **Not listed?**, add the **Address over Tailscale** shown on the node's
+   page. The Wi-Fi address there won't work from another network.
 
 Forwarding TCP port 47800 on the node's router also works, but exposes the port
 to the internet, with the code as its protection.

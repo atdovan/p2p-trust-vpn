@@ -1,6 +1,7 @@
 """Finding nodes on the same Wi-Fi. Announcements are signed with the code."""
 import asyncio
 import hmac
+import ipaddress
 import json
 import socket
 import struct
@@ -11,15 +12,28 @@ from . import link
 GROUP, PORT = "239.77.80.67", 47801
 
 
-def lan_ip():
+def _local_ip(dest):
+    """This laptop's address on the route to dest. Sends nothing."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("192.0.2.1", 9))  # picks a route, sends nothing
+        s.connect((dest, 9))
         return s.getsockname()[0]
     except OSError:
-        return "127.0.0.1"
+        return None
     finally:
         s.close()
+
+
+def lan_ip():
+    return _local_ip("192.0.2.1") or "127.0.0.1"
+
+
+def tailscale_ip():
+    """This laptop's Tailscale address, or None. 100.100.100.100 is Tailscale's own."""
+    ip = _local_ip("100.100.100.100")
+    if ip and ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10"):
+        return ip
+    return None
 
 
 async def announce(key, node_id, name, port):

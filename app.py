@@ -81,6 +81,8 @@ class App:
         s = {"mode": self.mode, "code": self.code, "name": self.name}
         if self.node:
             s["addr"] = f"{discovery.lan_ip()}:{self.node.port}"
+            ts = discovery.tailscale_ip()
+            s["remote"] = ts and f"{ts}:{self.node.port}"
             s["log"] = self.node.log[::-1]
         if self.finder:
             s["peers"] = [{k: p[k] for k in ("id", "name", "host", "port")}

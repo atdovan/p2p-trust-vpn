@@ -44,7 +44,8 @@ th{color:var(--dim);font-weight:500}.sample{font-size:11px;color:var(--dim);word
 
 <section id="node" hidden>
  <div class="panel"><p class="dim">Enter this code on the other laptops</p><div class="code mono" id="mycode"></div>
- <p class="dim" style="margin:10px 0 0">This node's address: <code id="addr"></code></p></div>
+ <p class="dim" style="margin:10px 0 0">Address on this Wi-Fi: <code id="addr"></code></p>
+ <p class="dim" style="margin:0" id="remoterow">Address over Tailscale: <code id="remote"></code></p></div>
  <h2>What this node can see</h2>
  <p class="dim">It knows who asked and which site. The bytes are encrypted, so it can't see the file or its name.</p>
  <div class="wrap"><table><thead><tr><th>From</th><th>Site</th><th>Sent</th><th>Received</th><th>Latest bytes</th></tr></thead><tbody id="log"></tbody></table></div>
@@ -110,7 +111,7 @@ function drawCells(d){
 function render(s){
  $('who').textContent=s.name+(s.mode==='user'?', downloading':s.mode==='node'?', acting as a node':'');
  $('home').hidden=!!s.mode;$('node').hidden=s.mode!=='node';$('user').hidden=s.mode!=='user';$('leave').hidden=!s.mode;
- if(s.mode==='node'){$('mycode').textContent=s.code;$('addr').textContent=s.addr;
+ if(s.mode==='node'){$('mycode').textContent=s.code;$('addr').textContent=s.addr;$('remoterow').hidden=!s.remote;$('remote').textContent=s.remote||'';
   $('log').replaceChildren(...s.log.map(e=>{const r=el('tr');r.append(el('td',e.from),el('td',e.dest+(e.open?'':' (closed)')),el('td',fmt(e.up)),el('td',fmt(e.down)),el('td',e.sample,'mono sample'));return r}))}
  if(s.mode==='user'){
   $('peers').replaceChildren(...(s.peers.length?s.peers.map(p=>el('div',`${p.name}  ${p.host}:${p.port}`)):[el('div','Looking for nodes on this Wi-Fi')]));
