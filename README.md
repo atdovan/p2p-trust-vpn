@@ -8,40 +8,208 @@ This is a learning project about trust. A VPN moves your trust from your ISP to
 one VPN company; this spreads it over several people instead. It is not a
 system-wide VPN, and you should not rely on it for real anonymity.
 
-**Contents:** [Quick start](#quick-start) · [The idea](#the-idea) ·
+**Contents:** [Set it up](#set-it-up) ·
+[Make a node reachable](#make-a-node-reachable) · [The idea](#the-idea) ·
 [A download, step by step](#a-download-step-by-step) ·
 [Encryption](#encryption) · [Finding nodes](#finding-nodes) ·
 [What a node does](#what-a-node-does) · [The web page](#the-web-page) ·
 [Who learns what](#who-learns-what) · [Limitations](#limitations) ·
-[Using nodes on other networks](#using-nodes-on-other-networks) ·
 [Troubleshooting](#troubleshooting) · [Code map](#code-map) ·
 [Testing](#testing) · [Related work](#related-work)
 
-## Quick start
+## Set it up
 
-You need Python 3.11 or newer. There are no packages to install. Nodes also need
-the `openssl` command, which macOS and most Linux systems have. Windows is
-untested.
+### 1. Pick a role
 
-Copy this folder to each laptop and run:
+| You want to | Role | Must others be able to reach you? |
+|---|---|---|
+| Download files | User | No. You need no router changes. |
+| Relay for others | Node | Yes. See [Make a node reachable](#make-a-node-reachable). |
 
+Users and nodes must have the same **network code**. Whoever starts the first
+node creates it. There is no public list of nodes: you get the code and node
+addresses from people you know. A laptop has one role at a time.
+
+### 2. Install
+
+You need Python 3.11 or newer and Git. There are no Python packages to install.
+
+| System | Python and Git | Nodes also need OpenSSL |
+|---|---|---|
+| macOS | Python from [python.org](https://www.python.org/downloads/); Git comes with `xcode-select --install` | Already there |
+| Debian 12+, Ubuntu 24.04+ | `sudo apt install python3 git openssl` | Included in that command |
+| Windows (untested) | Python from python.org, and [Git](https://git-scm.com/downloads) | `openssl` must work in your terminal |
+
+Check with `python3 --version` (on Windows, `python --version`), and on a node
+also `openssl version`.
+
+    git clone https://github.com/atdovan/p2p-trust-vpn.git
+    cd p2p-trust-vpn
     python3 app.py
 
-Your browser opens a local page. Then:
+On Windows, use `python app.py`. A local page opens in your browser. Keep the
+terminal open while you use it, and press Ctrl+C to quit. To update later, run
+`git pull` and start it again.
 
-1. **Laptop A:** click **Join as a node** with the code blank. It shows a code.
-2. **Laptop B:** enter that code and click **Join as a node**.
-3. **Laptop C:** enter that code, click **Download files**, and paste an
-   `https://` link, such as `https://proof.ovh.net/files/10Mb.dat`.
+### 3a. Be a node
 
-On the same Wi-Fi, nodes should appear by themselves. If one doesn't, type the
-address shown on its page into **Not listed?**. If macOS asks about local network
-access or incoming connections, allow it.
+1. Starting a new network? Leave the code blank. Joining one? Enter its code.
+2. Click **Join as a node**. Allow incoming connections if your system asks.
+3. If others are on a different network, [make the node
+   reachable](#make-a-node-reachable).
+4. Privately send each user the **code** and your node's **address** (IP and port).
+5. Leave the app running, and the laptop awake, while others use it.
+
+Websites will see *your* IP for other people's downloads. Read [Before you run a
+node](#before-you-run-a-node) first.
+
+### 3b. Download through nodes
+
+1. Enter the network code and click **Download files**.
+2. Nodes on your Wi-Fi are listed by themselves. For others, type the address you
+   were given into **Not listed?** and click **Add**.
+3. Wait until you have at least two nodes if you want the file to be split.
+4. Paste an `https://` link, such as `https://proof.ovh.net/files/10Mb.dat`, and
+   click **Download**. Files go to `~/Downloads`.
+
+### 4. Check that your IP is hidden
+
+Add only nodes outside your own network. Download `https://api.ipify.org` in the
+app and open the saved file, then compare it with:
+
+    curl -4 https://api.ipify.org
+
+Different addresses mean the website saw a node instead of you. Same address
+means the node shares your internet connection. Repeat for each node.
+
+### Options
 
 | Option | Meaning |
 |---|---|
 | `--folder PATH` | Where to save files (default `~/Downloads`) |
 | `--no-browser` | Print the page's link instead of opening it |
+
+## Make a node reachable
+
+Only nodes need this. Users just connect outward. Choose one:
+
+| Method | Cost | Needs an account? | Good for |
+|---|---|---|---|
+| A. Same Wi-Fi | Free | No | Trying it out (doesn't hide your IP) |
+| B. Port forwarding | Free | No | A home node whose router you control |
+| C. Rented server | Paid | With the host | A node that is always on |
+| D. Tailscale | Free for personal use | Yes, both people | Routers you can't change |
+
+### A. Same Wi-Fi
+
+Nothing to set up. Guest networks often block laptops from reaching each other.
+
+### B. Port forwarding (no Tailscale)
+
+1. On the node's page, note **Address on this Wi-Fi**, such as
+   `192.168.1.20:47800`.
+2. In your router's settings, reserve that local IP for the laptop so it doesn't
+   change.
+3. Forward external **TCP port 47800** to that local IP, port 47800. UDP isn't
+   needed. If the page shows a port other than 47800, another copy of the app is
+   probably running: close it and start again.
+4. Allow Python through the laptop's firewall.
+5. Find your public IPv4 address: `curl -4 https://api.ipify.org`
+6. Give users `PUBLIC_IP:47800` and the code.
+
+Test it from **another** network, such as a phone hotspot, since many routers
+can't reach their own public address from inside. If the router's WAN address
+doesn't match the one in step 5, your ISP probably shares addresses (CGNAT) and
+forwarding won't work: use C or D. Home IPs can change, so recheck if users lose
+the node. Remove the forward when you stop being a node.
+
+### C. Rented server (no Tailscale)
+
+Check that your host's rules allow relaying traffic for others.
+
+1. Install as above on a Linux server with a public IPv4 address.
+2. Allow TCP port 47800 in the server's and the host's firewalls.
+3. Run `python3 app.py --no-browser`. It prints a link such as
+   `http://127.0.0.1:51234/?t=...`.
+4. On your own computer, using the port from that link:
+   `ssh -L 51234:127.0.0.1:51234 you@SERVER_IP`
+5. Open the printed link in your own browser and join as a node. Never open that
+   page's port to the internet.
+6. Give users `SERVER_IP:47800` and the code.
+
+The app stops when its terminal closes, so run it inside `tmux`. Your hosting
+company can see the server's traffic, as an ISP would.
+
+### D. Tailscale
+
+Tailscale gives the user a private route to the node, so no router changes are
+needed. Having it installed isn't enough: the node's owner must also share their
+machine with the user, and both must run this app.
+
+**Node owner, once:**
+
+1. Install [Tailscale](https://tailscale.com/download), sign in and turn it on.
+2. In the [admin page](https://login.tailscale.com/admin/machines), open
+   Machines > ⋯ next to the node's laptop > Share, and send the link to the user.
+   This shares only that laptop.
+3. Install this app ([step 2](#2-install)).
+
+**User, once:**
+
+1. Install Tailscale, sign in and turn it on.
+2. Open the share link and accept it.
+3. Install this app.
+
+**Node owner, each time:**
+
+1. Check that Tailscale is on, and turn off exit nodes and other VPNs: websites
+   would see their IP instead of this connection's.
+2. Run `python3 app.py` and click **Join as a node**. Leaving the code blank makes
+   a new code, so enter the old one to keep the same network.
+3. Privately send the user the code and the **Address over Tailscale** shown on
+   the page. If that line is missing, Tailscale is off.
+4. Keep the laptop awake and the app running.
+
+**User, each time:**
+
+1. Check that Tailscale is on and other VPNs are off.
+2. Run `python3 app.py`, enter the code and click **Download files**.
+3. Paste the address into **Not listed?** and click **Add**. Nodes don't appear
+   by themselves over Tailscale.
+4. [Check that your IP is hidden](#4-check-that-your-ip-is-hidden), then download.
+
+If **Add** fails, run `tailscale ping 100.x.x.x` with the node's address. No
+reply means a Tailscale problem: check that the share was accepted and both sides
+are on. A reply means Tailscale is fine: check the port, the app and the node's
+firewall.
+
+On a Mac without the `tailscale` command, use
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale ping 100.x.x.x`.
+
+For several nodes, every node uses the same code, and each owner shares their
+machine with the user. Nodes don't need access to each other. One node hides your
+IP; two or more also split the file.
+
+### Can anyone join, like a public network?
+
+Not yet. Anyone can install this and start or join a network, but someone has to
+give them a code and an address. There is no public directory, and no automatic
+way through routers.
+
+**Don't post a code publicly as a workaround.** Everyone with it could send
+traffic through your node under your IP, and it can't be revoked for one person.
+A truly public network would first need a signed node directory, a way through
+NAT, per-person access and rate limits, and protection against one person running
+many nodes.
+
+### Before you run a node
+
+- Websites, and your ISP, will see downloads coming from your connection. You may
+  get complaints, or be blocked, because of what someone else fetched.
+- Share the code only with people you trust. If it leaks, everyone must move to a
+  new one.
+- Check your ISP's or host's terms, and the rules of a work or school network.
+- Stop the app when you are done.
 
 ## The idea
 
@@ -258,28 +426,6 @@ you. They could still work together or compare timing.
 **If you run a node:** websites see your IP for other people's downloads. Give
 the code only to people you trust, and stop the app when you are done.
 
-## Using nodes on other networks
-
-Home routers usually block incoming connections. Only the node needs to be
-reachable. Tailscale is the simplest way:
-
-1. Node owner: install Tailscale and share just that machine with you from its
-   admin page (Machines > ⋯ > Share).
-2. Node owner: run the app, join as a node, and privately send you the code and
-   their `100.x.x.x` Tailscale address.
-3. You: install Tailscale, accept the share, and run the app with that code.
-4. Under **Not listed?**, add the **Address over Tailscale** shown on the node's
-   page. The Wi-Fi address there won't work from another network.
-
-Forwarding TCP port 47800 on the node's router also works, but exposes the port
-to the internet, with the code as its protection.
-
-To hide your IP, every node must be off your internet connection. To check which
-IP a website sees, compare these with one remote node added:
-
-- in the app, download `https://api.ipify.org` and open the saved file
-- in a terminal, run `curl -4 https://api.ipify.org`
-
 ## Troubleshooting
 
 | Problem | Try |
@@ -319,9 +465,11 @@ at the end. They cover an even split, sites without ranges, a dead node, a node
 dying mid-download, an untrusted website certificate, a wrong code, refused
 destinations, and safe file names.
 
-Three copies on one Mac have also downloaded a 10 MB file from a real website: the
-split was 50/50 and the hash matched a direct download. Separate laptops,
-Tailscale, Linux and Windows have not been confirmed.
+Copies on one Mac have also downloaded a 10 MB file from a real website: the
+split was 50/50 and the hash matched a direct download. One copy also reached
+another through that Mac's Tailscale address. Not yet confirmed: separate
+laptops, two different networks, port forwarding, a rented server, Linux and
+Windows.
 
 ## Related work
 
